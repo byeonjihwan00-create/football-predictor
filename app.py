@@ -40,6 +40,147 @@ DEFAULT_SQUAD_ELO = {
 
 POS_WEIGHT = {"FW": 1.30, "MF": 1.15, "DF": 1.20, "GK": 1.20}
 
+CUSTOM_CSS = """
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap');
+
+    .stApp {
+        background:
+            radial-gradient(circle at 12% 8%, rgba(16, 185, 129, 0.22), transparent 36%),
+            radial-gradient(circle at 88% 14%, rgba(56, 189, 248, 0.18), transparent 38%),
+            radial-gradient(circle at 50% 100%, rgba(250, 204, 21, 0.08), transparent 45%),
+            linear-gradient(160deg, #070d16 0%, #0b1622 52%, #08101a 100%);
+        color: #eef6ff;
+        font-family: 'Noto Sans KR', 'Space Grotesk', sans-serif;
+    }
+
+    .block-container {
+        padding-top: 2rem;
+        padding-bottom: 2.5rem;
+        max-width: 820px;
+    }
+
+    .hero-card {
+        position: relative;
+        overflow: hidden;
+        border-radius: 22px;
+        padding: 24px 26px;
+        margin-bottom: 18px;
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(14, 165, 233, 0.12) 55%, rgba(15, 23, 42, 0.85));
+        border: 1px solid rgba(110, 231, 183, 0.26);
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        backdrop-filter: blur(14px);
+    }
+
+    .hero-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: #a7f3d0;
+        background: rgba(16, 185, 129, 0.18);
+        border: 1px solid rgba(110, 231, 183, 0.35);
+        margin-bottom: 10px;
+    }
+
+    .hero-title {
+        margin: 0;
+        font-size: 1.85rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        background: linear-gradient(90deg, #ffffff 0%, #a7f3d0 55%, #7dd3fc 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+
+    .hero-sub {
+        margin: 6px 0 0 0;
+        font-size: 0.92rem;
+        color: rgba(226, 238, 250, 0.78);
+    }
+
+    .stat-strip {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin: 12px 0 16px 0;
+    }
+
+    .stat-pill {
+        border-radius: 16px;
+        padding: 12px 14px;
+        background: rgba(15, 23, 42, 0.68);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .stat-label {
+        font-size: 0.74rem;
+        color: rgba(148, 163, 184, 0.95);
+        margin-bottom: 3px;
+    }
+
+    .stat-value {
+        font-size: 1.12rem;
+        font-weight: 700;
+        color: #f8fafc;
+    }
+
+    .conf-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 10px 0 6px 0;
+    }
+
+    .badge {
+        display: inline-block;
+        padding: 5px 11px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        border: 1px solid transparent;
+    }
+
+    .badge-high {
+        color: #bbf7d0;
+        background: rgba(16, 185, 129, 0.18);
+        border-color: rgba(52, 211, 153, 0.42);
+    }
+
+    .badge-mid {
+        color: #bae6fd;
+        background: rgba(14, 165, 233, 0.18);
+        border-color: rgba(56, 189, 248, 0.42);
+    }
+
+    .badge-low {
+        color: #fde68a;
+        background: rgba(245, 158, 11, 0.16);
+        border-color: rgba(251, 191, 36, 0.38);
+    }
+
+    div[data-testid="stSelectbox"] > div > div,
+    div[data-testid="stDateInput"] > div > div {
+        background: rgba(15, 23, 42, 0.78) !important;
+        border: 1px solid rgba(148, 163, 184, 0.26) !important;
+        border-radius: 14px !important;
+        color: #f1f5f9 !important;
+    }
+
+    div[data-testid="stDataFrame"] {
+        border-radius: 18px;
+        overflow: hidden;
+        border: 1px solid rgba(110, 231, 183, 0.2);
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+    }
+</style>
+"""
+
 
 def get_api_token():
     raw = ""
@@ -449,7 +590,17 @@ def evaluate_backtest_summary(league_code, token):
 
 
 def main():
-    st.title("⚽ AI 축구 승률 예측기")
+    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    st.markdown(
+        """
+        <div class="hero-card">
+            <div class="hero-tag">GAMMA-POISSON · DIXON-COLES</div>
+            <h1 class="hero-title">⚽ AI 축구 승률 예측기</h1>
+            <p class="hero-sub">선택한 KST 날짜의 경기를 20,000회 시뮬레이션으로 자동 분석합니다.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     col1, col2 = st.columns(2)
     selected_league = col1.selectbox("리그 선택", list(LEAGUES.keys()))
@@ -510,10 +661,36 @@ def main():
                 ],
             )
 
-            picked_count = sum(1 for p in preds if p["신뢰도"] in {"높음", "보통"})
+            high_n = sum(1 for p in preds if p["신뢰도"] == "높음")
+            mid_n = sum(1 for p in preds if p["신뢰도"] == "보통")
+            low_n = sum(1 for p in preds if p["신뢰도"] == "낮음")
+            avg_prob = float(np.mean([p["승률(%)"] for p in preds])) if preds else 0.0
             bt = evaluate_backtest_summary(league_code, token)
 
-        st.caption(f"{target_date.strftime('%Y-%m-%d')} 총 {len(preds)}경기 · 주력/보통 선별 {picked_count}경기")
+        st.markdown(
+            f"""
+            <div class="stat-strip">
+                <div class="stat-pill">
+                    <div class="stat-label">선택 날짜 경기</div>
+                    <div class="stat-value">{len(preds)}경기</div>
+                </div>
+                <div class="stat-pill">
+                    <div class="stat-label">평균 최고 승률</div>
+                    <div class="stat-value">{avg_prob:.1f}%</div>
+                </div>
+                <div class="stat-pill">
+                    <div class="stat-label">주력 / 보통</div>
+                    <div class="stat-value">{high_n} / {mid_n}</div>
+                </div>
+            </div>
+            <div class="conf-row">
+                <span class="badge badge-high">신뢰도 높음 {high_n}</span>
+                <span class="badge badge-mid">신뢰도 보통 {mid_n}</span>
+                <span class="badge badge-low">신뢰도 낮음 {low_n}</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
         board = pd.DataFrame(
             [
