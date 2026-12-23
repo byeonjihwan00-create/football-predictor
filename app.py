@@ -19,12 +19,11 @@ BACKTEST_SIM_COUNT = 2000
 BACKTEST_WINDOW = 30
 KST = timezone(timedelta(hours=9))
 LOG_PATH = Path(__file__).resolve().parent / "predictions_log.csv"
-BG_VIDEO_PATH = Path(__file__).resolve().parent / "bg_football.mp4"
+BG_PHOTO_PATH = Path(__file__).resolve().parent / "bg_football.jpg"
 
-# 네트워크 환경에 따라 차단될 수 있으므로 폴백 목록을 둠 (없으면 다크 피치 모션으로 자동 전환)
-BG_VIDEO_URLS = [
-    "https://assets.mixkit.co/videos/preview/mixkit-soccer-ball-on-the-grass-42874-large.mp4",
-    "https://assets.mixkit.co/videos/preview/mixkit-player-kicking-a-soccer-ball-42878-large.mp4",
+BG_PHOTO_URLS = [
+    "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1600&q=80",
+    "https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=80",
 ]
 
 LEAGUES = {
@@ -50,46 +49,40 @@ POS_WEIGHT = {"FW": 1.30, "MF": 1.15, "DF": 1.20, "GK": 1.20}
 
 CUSTOM_CSS = """
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
 
     .stApp {
         background: transparent !important;
-        color: #f1f7ff;
-        font-family: 'Noto Sans KR', 'Outfit', sans-serif;
+        color: #f8fafc;
+        font-family: 'Noto Sans KR', sans-serif;
     }
 
     header[data-testid="stHeader"] {
-        background: rgba(5, 11, 20, 0.35) !important;
-        backdrop-filter: blur(8px);
+        background: rgba(10, 14, 28, 0.35) !important;
+        backdrop-filter: blur(10px);
     }
 
-    .bg-video-wrap {
+    .bg-photo-wrap {
         position: fixed;
         inset: 0;
         z-index: -2;
-        overflow: hidden;
-        background:
-            radial-gradient(circle at 20% 20%, rgba(16, 185, 129, 0.28), transparent 42%),
-            radial-gradient(circle at 82% 18%, rgba(34, 211, 238, 0.22), transparent 44%),
-            linear-gradient(155deg, #040912 0%, #091826 55%, #040b14 100%);
+        background-position: center;
+        background-size: cover;
+        background-repeat: no-repeat;
+        filter: saturate(1.38) contrast(1.06) brightness(0.62);
+        transform: scale(1.03);
     }
 
-    .bg-video-wrap video {
-        width: 100vw;
-        height: 100vh;
-        object-fit: cover;
-        filter: saturate(1.25) contrast(1.08) brightness(0.55);
-        transform: scale(1.04);
-    }
-
-    .bg-video-scrim {
+    .bg-photo-scrim {
         position: fixed;
         inset: 0;
         z-index: -1;
         pointer-events: none;
         background:
-            radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.16), transparent 55%),
-            linear-gradient(180deg, rgba(4, 10, 18, 0.68) 0%, rgba(5, 12, 22, 0.82) 55%, rgba(3, 8, 15, 0.94) 100%);
+            radial-gradient(circle at 12% 14%, rgba(236, 72, 153, 0.28), transparent 42%),
+            radial-gradient(circle at 88% 16%, rgba(34, 211, 238, 0.30), transparent 44%),
+            radial-gradient(circle at 52% 95%, rgba(250, 204, 21, 0.20), transparent 48%),
+            linear-gradient(160deg, rgba(12, 16, 34, 0.68) 0%, rgba(15, 23, 42, 0.80) 58%, rgba(9, 13, 26, 0.92) 100%);
     }
 
     .block-container {
@@ -103,55 +96,47 @@ CUSTOM_CSS = """
     .hero-card {
         position: relative;
         overflow: hidden;
-        border-radius: 24px;
-        padding: 26px 28px;
+        border-radius: 26px;
+        padding: 28px 30px;
         margin-bottom: 18px;
-        background: linear-gradient(135deg, rgba(8, 22, 34, 0.78), rgba(10, 38, 44, 0.66));
-        border: 1px solid rgba(110, 231, 183, 0.34);
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+        background: linear-gradient(130deg, rgba(236, 72, 153, 0.20), rgba(16, 185, 129, 0.18) 48%, rgba(56, 189, 248, 0.22));
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.2);
         backdrop-filter: blur(18px);
-    }
-
-    .hero-card::after {
-        content: "";
-        position: absolute;
-        top: -50%;
-        right: -20%;
-        width: 280px;
-        height: 280px;
-        background: radial-gradient(circle, rgba(52, 211, 153, 0.25), transparent 70%);
-        pointer-events: none;
     }
 
     .hero-tag {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 4px 12px;
+        padding: 5px 13px;
         border-radius: 999px;
+        font-family: 'Syne', sans-serif;
         font-size: 0.74rem;
         font-weight: 700;
-        letter-spacing: 0.06em;
-        color: #a7f3d0;
-        background: rgba(16, 185, 129, 0.2);
-        border: 1px solid rgba(110, 231, 183, 0.4);
-        margin-bottom: 10px;
+        letter-spacing: 0.08em;
+        color: #fef08a;
+        background: rgba(15, 23, 42, 0.55);
+        border: 1px solid rgba(253, 224, 71, 0.45);
+        margin-bottom: 12px;
     }
 
     .hero-title {
         margin: 0;
-        font-size: 1.95rem;
+        font-family: 'Syne', 'Noto Sans KR', sans-serif;
+        font-size: 2.05rem;
         font-weight: 800;
-        letter-spacing: -0.025em;
-        background: linear-gradient(95deg, #ffffff 0%, #6ee7b7 52%, #38bdf8 100%);
+        letter-spacing: -0.02em;
+        background: linear-gradient(95deg, #ffffff 0%, #fde047 36%, #67e8f9 72%, #f9a8d4 100%);
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
     }
 
     .hero-sub {
-        margin: 6px 0 0 0;
-        font-size: 0.92rem;
-        color: rgba(226, 240, 255, 0.82);
+        margin: 8px 0 0 0;
+        font-size: 0.94rem;
+        font-weight: 500;
+        color: rgba(248, 250, 252, 0.88);
     }
 
     .stat-strip {
@@ -162,24 +147,29 @@ CUSTOM_CSS = """
     }
 
     .stat-pill {
-        border-radius: 18px;
-        padding: 13px 15px;
-        background: rgba(7, 17, 29, 0.72);
-        border: 1px solid rgba(125, 211, 252, 0.22);
+        border-radius: 20px;
+        padding: 14px 16px;
+        background: linear-gradient(145deg, rgba(15, 23, 42, 0.78), rgba(30, 41, 59, 0.65));
+        border: 1px solid rgba(255, 255, 255, 0.16);
         backdrop-filter: blur(14px);
-        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+        box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
     }
 
+    .stat-pill:nth-child(1) { border-top: 3px solid #34d399; }
+    .stat-pill:nth-child(2) { border-top: 3px solid #38bdf8; }
+    .stat-pill:nth-child(3) { border-top: 3px solid #f472b6; }
+
     .stat-label {
-        font-size: 0.74rem;
-        color: rgba(148, 163, 184, 0.95);
-        margin-bottom: 3px;
+        font-size: 0.76rem;
+        color: rgba(203, 213, 225, 0.92);
+        margin-bottom: 4px;
     }
 
     .stat-value {
-        font-size: 1.18rem;
-        font-weight: 700;
-        color: #f8fafc;
+        font-family: 'Syne', 'Noto Sans KR', sans-serif;
+        font-size: 1.24rem;
+        font-weight: 800;
+        color: #ffffff;
     }
 
     .conf-row {
@@ -191,68 +181,73 @@ CUSTOM_CSS = """
 
     .badge {
         display: inline-block;
-        padding: 5px 12px;
+        padding: 6px 13px;
         border-radius: 999px;
-        font-size: 0.78rem;
-        font-weight: 600;
+        font-size: 0.8rem;
+        font-weight: 700;
         backdrop-filter: blur(10px);
     }
 
     .badge-high {
-        color: #bbf7d0;
-        background: rgba(16, 185, 129, 0.22);
-        border: 1px solid rgba(52, 211, 153, 0.45);
+        color: #ecfdf5;
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.45), rgba(5, 150, 105, 0.35));
+        border: 1px solid rgba(110, 231, 183, 0.6);
     }
 
     .badge-mid {
-        color: #bae6fd;
-        background: rgba(14, 165, 233, 0.22);
-        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #e0f2fe;
+        background: linear-gradient(135deg, rgba(14, 165, 233, 0.45), rgba(99, 102, 241, 0.35));
+        border: 1px solid rgba(125, 211, 252, 0.6);
     }
 
     .badge-low {
-        color: #fde68a;
-        background: rgba(245, 158, 11, 0.2);
-        border: 1px solid rgba(251, 191, 36, 0.42);
+        color: #fef9c3;
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.42), rgba(236, 72, 153, 0.32));
+        border: 1px solid rgba(253, 224, 71, 0.58);
+    }
+
+    div[data-testid="stSelectbox"] label,
+    div[data-testid="stDateInput"] label {
+        color: #f8fafc !important;
+        font-weight: 700 !important;
     }
 
     div[data-testid="stSelectbox"] > div > div,
     div[data-testid="stDateInput"] > div > div {
-        background: rgba(7, 17, 29, 0.78) !important;
-        border: 1px solid rgba(110, 231, 183, 0.28) !important;
-        border-radius: 15px !important;
-        color: #f1f5f9 !important;
+        background: rgba(15, 23, 42, 0.80) !important;
+        border: 1px solid rgba(125, 211, 252, 0.38) !important;
+        border-radius: 16px !important;
+        color: #f8fafc !important;
         backdrop-filter: blur(12px);
     }
 
     div[data-testid="stDataFrame"] {
-        border-radius: 20px;
+        border-radius: 22px;
         overflow: hidden;
-        border: 1px solid rgba(110, 231, 183, 0.28);
-        background: rgba(7, 17, 29, 0.72);
+        border: 1px solid rgba(244, 114, 182, 0.35);
+        background: rgba(15, 23, 42, 0.78);
         backdrop-filter: blur(16px);
-        box-shadow: 0 22px 48px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 22px 50px rgba(0, 0, 0, 0.48);
     }
 </style>
 """
 
 
-def render_video_background():
-    sources_html = []
-    if BG_VIDEO_PATH.exists() and BG_VIDEO_PATH.stat().st_size < 18_000_000:
-        b64 = base64.b64encode(BG_VIDEO_PATH.read_bytes()).decode("ascii")
-        sources_html.append(f'<source src="data:video/mp4;base64,{b64}" type="video/mp4">')
-    for url in BG_VIDEO_URLS:
-        sources_html.append(f'<source src="{url}" type="video/mp4">')
+def render_photo_background():
+    if BG_PHOTO_PATH.exists() and BG_PHOTO_PATH.stat().st_size < 12_000_000:
+        b64 = base64.b64encode(BG_PHOTO_PATH.read_bytes()).decode("ascii")
+        bg_style = f"background-image: url('data:image/jpeg;base64,{b64}');"
+    else:
+        urls_css = ", ".join(f"url('{u}')" for u in BG_PHOTO_URLS)
+        bg_style = (
+            f"background-image: {urls_css}, "
+            "linear-gradient(145deg, #0f172a 0%, #134e4a 52%, #1e1b4b 100%);"
+        )
 
     st.markdown(
         f"""
-        <div class="bg-video-wrap">
-            <video autoplay muted loop playsinline poster="">
-                {"".join(sources_html)}
-            </video>
-        </div>
-        <div class="bg-video-scrim"></div>
+        <div class="bg-photo-wrap" style="{bg_style}"></div>
+        <div class="bg-photo-scrim"></div>
         """,
         unsafe_allow_html=True,
     )
@@ -667,11 +662,11 @@ def evaluate_backtest_summary(league_code, token):
 
 def main():
     st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
-    render_video_background()
+    render_photo_background()
     st.markdown(
         """
         <div class="hero-card">
-            <div class="hero-tag">LIVE PITCH ENGINE · 20K SIM</div>
+            <div class="hero-tag">MATCHDAY LAB · 20K SIM</div>
             <h1 class="hero-title">⚽ AI 축구 승률 예측기</h1>
             <p class="hero-sub">선택한 KST 날짜의 경기를 자동 분석하고 결과만 깔끔하게 보여줍니다.</p>
         </div>
