@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import base64
 import hashlib
 import json
 import math
@@ -18,6 +19,13 @@ BACKTEST_SIM_COUNT = 2000
 BACKTEST_WINDOW = 30
 KST = timezone(timedelta(hours=9))
 LOG_PATH = Path(__file__).resolve().parent / "predictions_log.csv"
+BG_VIDEO_PATH = Path(__file__).resolve().parent / "bg_football.mp4"
+
+# 네트워크 환경에 따라 차단될 수 있으므로 폴백 목록을 둠 (없으면 다크 피치 모션으로 자동 전환)
+BG_VIDEO_URLS = [
+    "https://assets.mixkit.co/videos/preview/mixkit-soccer-ball-on-the-grass-42874-large.mp4",
+    "https://assets.mixkit.co/videos/preview/mixkit-player-kicking-a-soccer-ball-42878-large.mp4",
+]
 
 LEAGUES = {
     "프리미어리그 (PL)": "PL",
@@ -42,34 +50,77 @@ POS_WEIGHT = {"FW": 1.30, "MF": 1.15, "DF": 1.20, "GK": 1.20}
 
 CUSTOM_CSS = """
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap');
 
     .stApp {
+        background: transparent !important;
+        color: #f1f7ff;
+        font-family: 'Noto Sans KR', 'Outfit', sans-serif;
+    }
+
+    header[data-testid="stHeader"] {
+        background: rgba(5, 11, 20, 0.35) !important;
+        backdrop-filter: blur(8px);
+    }
+
+    .bg-video-wrap {
+        position: fixed;
+        inset: 0;
+        z-index: -2;
+        overflow: hidden;
         background:
-            radial-gradient(circle at 12% 8%, rgba(16, 185, 129, 0.22), transparent 36%),
-            radial-gradient(circle at 88% 14%, rgba(56, 189, 248, 0.18), transparent 38%),
-            radial-gradient(circle at 50% 100%, rgba(250, 204, 21, 0.08), transparent 45%),
-            linear-gradient(160deg, #070d16 0%, #0b1622 52%, #08101a 100%);
-        color: #eef6ff;
-        font-family: 'Noto Sans KR', 'Space Grotesk', sans-serif;
+            radial-gradient(circle at 20% 20%, rgba(16, 185, 129, 0.28), transparent 42%),
+            radial-gradient(circle at 82% 18%, rgba(34, 211, 238, 0.22), transparent 44%),
+            linear-gradient(155deg, #040912 0%, #091826 55%, #040b14 100%);
+    }
+
+    .bg-video-wrap video {
+        width: 100vw;
+        height: 100vh;
+        object-fit: cover;
+        filter: saturate(1.25) contrast(1.08) brightness(0.55);
+        transform: scale(1.04);
+    }
+
+    .bg-video-scrim {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background:
+            radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.16), transparent 55%),
+            linear-gradient(180deg, rgba(4, 10, 18, 0.68) 0%, rgba(5, 12, 22, 0.82) 55%, rgba(3, 8, 15, 0.94) 100%);
     }
 
     .block-container {
-        padding-top: 2rem;
-        padding-bottom: 2.5rem;
+        position: relative;
+        z-index: 1;
+        padding-top: 1.8rem;
+        padding-bottom: 2.6rem;
         max-width: 820px;
     }
 
     .hero-card {
         position: relative;
         overflow: hidden;
-        border-radius: 22px;
-        padding: 24px 26px;
+        border-radius: 24px;
+        padding: 26px 28px;
         margin-bottom: 18px;
-        background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(14, 165, 233, 0.12) 55%, rgba(15, 23, 42, 0.85));
-        border: 1px solid rgba(110, 231, 183, 0.26);
-        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-        backdrop-filter: blur(14px);
+        background: linear-gradient(135deg, rgba(8, 22, 34, 0.78), rgba(10, 38, 44, 0.66));
+        border: 1px solid rgba(110, 231, 183, 0.34);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+        backdrop-filter: blur(18px);
+    }
+
+    .hero-card::after {
+        content: "";
+        position: absolute;
+        top: -50%;
+        right: -20%;
+        width: 280px;
+        height: 280px;
+        background: radial-gradient(circle, rgba(52, 211, 153, 0.25), transparent 70%);
+        pointer-events: none;
     }
 
     .hero-tag {
@@ -78,21 +129,21 @@ CUSTOM_CSS = """
         gap: 6px;
         padding: 4px 12px;
         border-radius: 999px;
-        font-size: 0.76rem;
+        font-size: 0.74rem;
         font-weight: 700;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.06em;
         color: #a7f3d0;
-        background: rgba(16, 185, 129, 0.18);
-        border: 1px solid rgba(110, 231, 183, 0.35);
+        background: rgba(16, 185, 129, 0.2);
+        border: 1px solid rgba(110, 231, 183, 0.4);
         margin-bottom: 10px;
     }
 
     .hero-title {
         margin: 0;
-        font-size: 1.85rem;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        background: linear-gradient(90deg, #ffffff 0%, #a7f3d0 55%, #7dd3fc 100%);
+        font-size: 1.95rem;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        background: linear-gradient(95deg, #ffffff 0%, #6ee7b7 52%, #38bdf8 100%);
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
     }
@@ -100,22 +151,23 @@ CUSTOM_CSS = """
     .hero-sub {
         margin: 6px 0 0 0;
         font-size: 0.92rem;
-        color: rgba(226, 238, 250, 0.78);
+        color: rgba(226, 240, 255, 0.82);
     }
 
     .stat-strip {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 10px;
-        margin: 12px 0 16px 0;
+        gap: 12px;
+        margin: 14px 0 12px 0;
     }
 
     .stat-pill {
-        border-radius: 16px;
-        padding: 12px 14px;
-        background: rgba(15, 23, 42, 0.68);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+        border-radius: 18px;
+        padding: 13px 15px;
+        background: rgba(7, 17, 29, 0.72);
+        border: 1px solid rgba(125, 211, 252, 0.22);
+        backdrop-filter: blur(14px);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
     }
 
     .stat-label {
@@ -125,7 +177,7 @@ CUSTOM_CSS = """
     }
 
     .stat-value {
-        font-size: 1.12rem;
+        font-size: 1.18rem;
         font-weight: 700;
         color: #f8fafc;
     }
@@ -134,52 +186,76 @@ CUSTOM_CSS = """
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
-        margin: 10px 0 6px 0;
+        margin: 8px 0 12px 0;
     }
 
     .badge {
         display: inline-block;
-        padding: 5px 11px;
+        padding: 5px 12px;
         border-radius: 999px;
         font-size: 0.78rem;
         font-weight: 600;
-        border: 1px solid transparent;
+        backdrop-filter: blur(10px);
     }
 
     .badge-high {
         color: #bbf7d0;
-        background: rgba(16, 185, 129, 0.18);
-        border-color: rgba(52, 211, 153, 0.42);
+        background: rgba(16, 185, 129, 0.22);
+        border: 1px solid rgba(52, 211, 153, 0.45);
     }
 
     .badge-mid {
         color: #bae6fd;
-        background: rgba(14, 165, 233, 0.18);
-        border-color: rgba(56, 189, 248, 0.42);
+        background: rgba(14, 165, 233, 0.22);
+        border: 1px solid rgba(56, 189, 248, 0.45);
     }
 
     .badge-low {
         color: #fde68a;
-        background: rgba(245, 158, 11, 0.16);
-        border-color: rgba(251, 191, 36, 0.38);
+        background: rgba(245, 158, 11, 0.2);
+        border: 1px solid rgba(251, 191, 36, 0.42);
     }
 
     div[data-testid="stSelectbox"] > div > div,
     div[data-testid="stDateInput"] > div > div {
-        background: rgba(15, 23, 42, 0.78) !important;
-        border: 1px solid rgba(148, 163, 184, 0.26) !important;
-        border-radius: 14px !important;
+        background: rgba(7, 17, 29, 0.78) !important;
+        border: 1px solid rgba(110, 231, 183, 0.28) !important;
+        border-radius: 15px !important;
         color: #f1f5f9 !important;
+        backdrop-filter: blur(12px);
     }
 
     div[data-testid="stDataFrame"] {
-        border-radius: 18px;
+        border-radius: 20px;
         overflow: hidden;
-        border: 1px solid rgba(110, 231, 183, 0.2);
-        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+        border: 1px solid rgba(110, 231, 183, 0.28);
+        background: rgba(7, 17, 29, 0.72);
+        backdrop-filter: blur(16px);
+        box-shadow: 0 22px 48px rgba(0, 0, 0, 0.5);
     }
 </style>
 """
+
+
+def render_video_background():
+    sources_html = []
+    if BG_VIDEO_PATH.exists() and BG_VIDEO_PATH.stat().st_size < 18_000_000:
+        b64 = base64.b64encode(BG_VIDEO_PATH.read_bytes()).decode("ascii")
+        sources_html.append(f'<source src="data:video/mp4;base64,{b64}" type="video/mp4">')
+    for url in BG_VIDEO_URLS:
+        sources_html.append(f'<source src="{url}" type="video/mp4">')
+
+    st.markdown(
+        f"""
+        <div class="bg-video-wrap">
+            <video autoplay muted loop playsinline poster="">
+                {"".join(sources_html)}
+            </video>
+        </div>
+        <div class="bg-video-scrim"></div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def get_api_token():
@@ -591,12 +667,13 @@ def evaluate_backtest_summary(league_code, token):
 
 def main():
     st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    render_video_background()
     st.markdown(
         """
         <div class="hero-card">
-            <div class="hero-tag">GAMMA-POISSON · DIXON-COLES</div>
+            <div class="hero-tag">LIVE PITCH ENGINE · 20K SIM</div>
             <h1 class="hero-title">⚽ AI 축구 승률 예측기</h1>
-            <p class="hero-sub">선택한 KST 날짜의 경기를 20,000회 시뮬레이션으로 자동 분석합니다.</p>
+            <p class="hero-sub">선택한 KST 날짜의 경기를 자동 분석하고 결과만 깔끔하게 보여줍니다.</p>
         </div>
         """,
         unsafe_allow_html=True,
