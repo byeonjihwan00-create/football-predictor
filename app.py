@@ -262,8 +262,11 @@ def rest_factor(team_state: dict, match_dt: datetime | None) -> tuple[float, flo
 def sample_dixon_coles_gamma_poisson(
     rng: np.random.Generator,
     lam_h: float,
+def sample_dixon_coles_gamma_poisson(
+    rng: np.random.Generator,
+    lam_h: float,
     lam_a: float,
     n_sims: int,
     rho: float = -0.06,
     overdisp: float = 0.18,
-) -> tuple[np.ndarray, np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
