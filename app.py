@@ -290,31 +290,17 @@ def top_scoreline(sim_h, sim_a):
     return f"{best_key // 100}-{best_key % 100}"
 
 
-def decide_pick_and_confidence(p_h, p_d, p_a):
+def evaluate_confidence(p_h, p_d, p_a):
     ordered = sorted([p_h, p_d, p_a], reverse=True)
     top_p, second_p = ordered[0], ordered[1]
     margin = top_p - second_p
-
-    # 팽팽한 접전이고 무승부 확률이 충분할 때는 무승부로 판정
-    if p_d >= 0.31 and abs(p_h - p_a) <= 0.06 and (p_d + 0.04 >= max(p_h, p_a)):
-        pick, pick_prob = "무승부", p_d
-    elif p_h > p_a and p_h >= p_d:
-        pick, pick_prob = "홈승", p_h
-    elif p_a > p_h and p_a >= p_d:
-        pick, pick_prob = "원정승", p_a
-    elif p_d >= max(p_h, p_a):
-        pick, pick_prob = "무승부", p_d
-    else:
-        pick, pick_prob = "홈승", p_h
-
     if top_p >= 0.52 or (top_p >= 0.44 and margin >= 0.10):
         conf = "높음"
     elif top_p >= 0.37 or margin >= 0.05:
         conf = "보통"
     else:
         conf = "낮음"
-
-    return pick, pick_prob, conf, margin
+    return top_p, conf, margin
 
 
 def predict_single_match(match, states, league_h_att, league_a_att, lineups_cache, n_sims):
@@ -380,7 +366,7 @@ def predict_single_match(match, states, league_h_att, league_a_att, lineups_cach
 
     sim_h, sim_a, probs = sample_dixon_coles_gamma_poisson(rng, lam_h, lam_a, n_sims)
     p_h, p_d, p_a = probs
-    pick, pick_prob, conf, margin = decide_pick_and_confidence(p_h, p_d, p_a)
+    top_p, conf, margin = evaluate_confidence(p_h, p_d, p_a)
 
     status = match.get("status", "")
     ft = (match.get("score") or {}).get("fullTime") or {}
@@ -394,9 +380,8 @@ def predict_single_match(match, states, league_h_att, league_a_att, lineups_cach
         "match_id": str(match.get("id", f"{kickoff_kst}_{h}_{a}")),
         "일시(KST)": kickoff_kst,
         "경기": f"{h} vs {a}",
-        "추천": pick,
         "예상 스코어": top_scoreline(sim_h, sim_a),
-        "승률(%)": round(pick_prob * 100.0, 1),
+        "승률(%)": round(top_p * 100.0, 1),
         "신뢰도": conf,
         "실제": actual_score,
         "margin": margin,
@@ -441,7 +426,7 @@ def evaluate_backtest_summary(league_code, token):
         states, _, lh, la = build_team_states(finished[:i])
         pred = predict_single_match(finished[i], states, lh, la, {}, BACKTEST_SIM_COUNT)
         ph, pd_, pa = pred["p_h"], pred["p_d"], pred["p_a"]
-        pred_out = "D" if pred["추천"] == "무승부" else ("H" if pred["추천"] == "홈승" else "A")
+        pred_out = "H" if ph >= pd_ and ph >= pa else ("D" if pd_ >= pa else "A")
 
         ft = finished[i]["score"]["fullTime"]
         hs, fa = int(ft["home"]), int(ft["away"])
@@ -535,7 +520,6 @@ def main():
                 {
                     "일시(KST)": p["일시(KST)"],
                     "경기": p["경기"],
-                    "추천": p["추천"],
                     "예상 스코어": p["예상 스코어"],
                     "승률(%)": p["승률(%)"],
                     "신뢰도": p["신뢰도"],
