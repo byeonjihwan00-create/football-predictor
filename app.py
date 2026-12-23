@@ -9,6 +9,8 @@ import pandas as pd
 import requests
 import streamlit as st
 
+st.set_page_config(page_title="AI 축구 승률 예측기", page_icon="⚽", layout="centered")
+
 BASE_URL = "https://api.football-data.org/v4"
 SIM_COUNT = 20000
 BACKTEST_SIM_COUNT = 2000
@@ -152,84 +154,4 @@ def _finished_matches_sorted(matches):
 def build_team_states(matches):
     elo, home_gf, home_ga, home_gp = {}, {}, {}, {}
     away_gf, away_ga, away_gp = {}, {}, {}, {}
-    raw_gp, form, last_dt = {}, {}, {}
-
-    finished = _finished_matches_sorted(matches)
-    total_finished = max(len(finished), 1)
-
-    for idx, m in enumerate(finished):
-        h = (m.get("homeTeam") or {}).get("name", "Home")
-        a = (m.get("awayTeam") or {}).get("name", "Away")
-        hs = int(m["score"]["fullTime"]["home"])
-        as_ = int(m["score"]["fullTime"]["away"])
-        dt = _parse_dt(m.get("utcDate", ""))
-        recency = 0.65 + 0.60 * ((idx + 1) / total_finished)
-
-        for t in (h, a):
-            elo.setdefault(t, 1500.0)
-            home_gf.setdefault(t, 0.0)
-            home_ga.setdefault(t, 0.0)
-            home_gp.setdefault(t, 0.0)
-            away_gf.setdefault(t, 0.0)
-            away_ga.setdefault(t, 0.0)
-            away_gp.setdefault(t, 0.0)
-            raw_gp[t] = raw_gp.get(t, 0) + 1
-            form.setdefault(t, [])
-
-        exp_h = 1.0 / (1.0 + 10.0 ** (-((elo[h] + 65.0) - elo[a]) / 400.0))
-        if hs > as_:
-            actual_h, h_pts, a_pts = 1.0, 3.0, 0.0
-        elif hs == as_:
-            actual_h, h_pts, a_pts = 0.5, 1.0, 1.0
-        else:
-            actual_h, h_pts, a_pts = 0.0, 0.0, 3.0
-
-        delta = (24.0 * (1.0 + 0.5 * math.log1p(abs(hs - as_))) * recency) * (actual_h - exp_h)
-        elo[h] += delta
-        elo[a] -= delta
-
-        opp_a_str = float(np.clip(elo[a] / 1500.0, 0.85, 1.20))
-        opp_h_str = float(np.clip(elo[h] / 1500.0, 0.85, 1.20))
-
-        home_gf[h] += (hs / opp_a_str) * recency
-        home_ga[h] += (as_ * opp_a_str) * recency
-        home_gp[h] += recency
-
-        away_gf[a] += (as_ / opp_h_str) * recency
-        away_ga[a] += (hs * opp_h_str) * recency
-        away_gp[a] += recency
-
-        form[h].append(h_pts * recency)
-        form[a].append(a_pts * recency)
-        if dt:
-            last_dt[h] = dt
-            last_dt[a] = dt
-
-    league_h_att = float(np.mean([home_gf[t] / max(home_gp[t], 0.5) for t in home_gp])) if home_gp else 1.45
-    league_a_att = float(np.mean([away_gf[t] / max(away_gp[t], 0.5) for t in away_gp])) if away_gp else 1.20
-
-    states = {}
-    for team in set(elo) | set(raw_gp):
-        gp_n = raw_gp.get(team, 0)
-        shrink = gp_n / (gp_n + 6.0)
-        h_den = max(home_gp.get(team, 0.0), 0.5)
-        a_den = max(away_gp.get(team, 0.0), 0.5)
-        recent = form.get(team, [])[-5:]
-        form_idx = float(np.clip((sum(recent) / (len(recent) * 3.3)) if recent else 0.5, 0.0, 1.0))
-
-        states[team] = {
-            "elo": elo.get(team, 1500.0),
-            "h_att": shrink * (home_gf.get(team, league_h_att * h_den) / h_den) + (1.0 - shrink) * league_h_att,
-            "h_def": shrink * (home_ga.get(team, league_a_att * h_den) / h_den) + (1.0 - shrink) * league_a_att,
-            "a_att": shrink * (away_gf.get(team, league_a_att * a_den) / a_den) + (1.0 - shrink) * league_a_att,
-            "a_def": shrink * (away_ga.get(team, league_h_att * a_den) / a_den) + (1.0 - shrink) * league_h_att,
-            "form": form_idx,
-            "last_dt": last_dt.get(team),
-        }
-    return states, len(finished), league_h_att, league_a_att
-
-
-def rest_factor(team_state, match_dt):
-    last = team_state.get("last_dt")
-    if not last or not match_dt:
-        return 0.0, 1.0, None
+    raw_gp,
