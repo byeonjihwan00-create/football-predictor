@@ -49,17 +49,18 @@ POS_WEIGHT = {"FW": 1.30, "MF": 1.15, "DF": 1.20, "GK": 1.20}
 
 CUSTOM_CSS = """
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Noto+Sans+KR:wght@400;500;700;800&display=swap');
 
     .stApp {
         background: transparent !important;
-        color: #f8fafc;
+        color: #0f172a;
         font-family: 'Noto Sans KR', sans-serif;
     }
 
     header[data-testid="stHeader"] {
-        background: rgba(10, 14, 28, 0.35) !important;
+        background: rgba(255, 255, 255, 0.78) !important;
         backdrop-filter: blur(10px);
+        border-bottom: 1px solid rgba(15, 23, 42, 0.08);
     }
 
     .bg-photo-wrap {
@@ -69,8 +70,8 @@ CUSTOM_CSS = """
         background-position: center;
         background-size: cover;
         background-repeat: no-repeat;
-        filter: saturate(1.38) contrast(1.06) brightness(0.62);
-        transform: scale(1.03);
+        filter: saturate(1.22) contrast(1.02) brightness(1.06);
+        transform: scale(1.02);
     }
 
     .bg-photo-scrim {
@@ -79,17 +80,17 @@ CUSTOM_CSS = """
         z-index: -1;
         pointer-events: none;
         background:
-            radial-gradient(circle at 12% 14%, rgba(236, 72, 153, 0.28), transparent 42%),
-            radial-gradient(circle at 88% 16%, rgba(34, 211, 238, 0.30), transparent 44%),
-            radial-gradient(circle at 52% 95%, rgba(250, 204, 21, 0.20), transparent 48%),
-            linear-gradient(160deg, rgba(12, 16, 34, 0.68) 0%, rgba(15, 23, 42, 0.80) 58%, rgba(9, 13, 26, 0.92) 100%);
+            radial-gradient(circle at 12% 10%, rgba(16, 185, 129, 0.24), transparent 44%),
+            radial-gradient(circle at 88% 12%, rgba(14, 165, 233, 0.24), transparent 46%),
+            radial-gradient(circle at 50% 96%, rgba(251, 191, 36, 0.22), transparent 50%),
+            linear-gradient(180deg, rgba(248, 250, 252, 0.80) 0%, rgba(241, 245, 249, 0.88) 55%, rgba(236, 253, 245, 0.92) 100%);
     }
 
     .block-container {
         position: relative;
         z-index: 1;
-        padding-top: 1.8rem;
-        padding-bottom: 2.6rem;
+        padding-top: 1.7rem;
+        padding-bottom: 2.5rem;
         max-width: 820px;
     }
 
@@ -97,71 +98,71 @@ CUSTOM_CSS = """
         position: relative;
         overflow: hidden;
         border-radius: 26px;
-        padding: 28px 30px;
+        padding: 26px 28px;
         margin-bottom: 18px;
-        background: linear-gradient(130deg, rgba(236, 72, 153, 0.20), rgba(16, 185, 129, 0.18) 48%, rgba(56, 189, 248, 0.22));
-        border: 1px solid rgba(255, 255, 255, 0.24);
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-        backdrop-filter: blur(18px);
+        background: linear-gradient(130deg, rgba(255, 255, 255, 0.94), rgba(209, 250, 229, 0.90) 52%, rgba(224, 242, 254, 0.94));
+        border: 1.5px solid rgba(16, 185, 129, 0.35);
+        box-shadow: 0 18px 42px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        backdrop-filter: blur(16px);
     }
 
     .hero-tag {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 5px 13px;
+        padding: 5px 12px;
         border-radius: 999px;
         font-family: 'Syne', sans-serif;
         font-size: 0.74rem;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        color: #fef08a;
-        background: rgba(15, 23, 42, 0.55);
-        border: 1px solid rgba(253, 224, 71, 0.45);
-        margin-bottom: 12px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        color: #065f46;
+        background: #a7f3d0;
+        border: 1px solid #34d399;
+        margin-bottom: 10px;
     }
 
     .hero-title {
         margin: 0;
         font-family: 'Syne', 'Noto Sans KR', sans-serif;
-        font-size: 2.05rem;
+        font-size: 1.98rem;
         font-weight: 800;
         letter-spacing: -0.02em;
-        background: linear-gradient(95deg, #ffffff 0%, #fde047 36%, #67e8f9 72%, #f9a8d4 100%);
+        background: linear-gradient(95deg, #0f172a 0%, #047857 45%, #0284c7 82%, #db2777 100%);
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
     }
 
     .hero-sub {
-        margin: 8px 0 0 0;
+        margin: 7px 0 0 0;
         font-size: 0.94rem;
         font-weight: 500;
-        color: rgba(248, 250, 252, 0.88);
+        color: #334155;
     }
 
     .stat-strip {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 12px;
-        margin: 14px 0 12px 0;
+        margin: 14px 0 10px 0;
     }
 
     .stat-pill {
         border-radius: 20px;
         padding: 14px 16px;
-        background: linear-gradient(145deg, rgba(15, 23, 42, 0.78), rgba(30, 41, 59, 0.65));
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        backdrop-filter: blur(14px);
-        box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+        background: rgba(255, 255, 255, 0.92);
+        border: 1.5px solid rgba(15, 23, 42, 0.12);
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
     }
 
-    .stat-pill:nth-child(1) { border-top: 3px solid #34d399; }
-    .stat-pill:nth-child(2) { border-top: 3px solid #38bdf8; }
-    .stat-pill:nth-child(3) { border-top: 3px solid #f472b6; }
+    .stat-pill:nth-child(1) { border-top: 4px solid #10b981; }
+    .stat-pill:nth-child(2) { border-top: 4px solid #0ea5e9; }
+    .stat-pill:nth-child(3) { border-top: 4px solid #ec4899; }
 
     .stat-label {
-        font-size: 0.76rem;
-        color: rgba(203, 213, 225, 0.92);
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #475569;
         margin-bottom: 4px;
     }
 
@@ -169,7 +170,7 @@ CUSTOM_CSS = """
         font-family: 'Syne', 'Noto Sans KR', sans-serif;
         font-size: 1.24rem;
         font-weight: 800;
-        color: #ffffff;
+        color: #0f172a;
     }
 
     .conf-row {
@@ -185,49 +186,47 @@ CUSTOM_CSS = """
         border-radius: 999px;
         font-size: 0.8rem;
         font-weight: 700;
-        backdrop-filter: blur(10px);
     }
 
     .badge-high {
-        color: #ecfdf5;
-        background: linear-gradient(135deg, rgba(16, 185, 129, 0.45), rgba(5, 150, 105, 0.35));
-        border: 1px solid rgba(110, 231, 183, 0.6);
+        color: #065f46;
+        background: #d1fae5;
+        border: 1.5px solid #10b981;
     }
 
     .badge-mid {
-        color: #e0f2fe;
-        background: linear-gradient(135deg, rgba(14, 165, 233, 0.45), rgba(99, 102, 241, 0.35));
-        border: 1px solid rgba(125, 211, 252, 0.6);
+        color: #075985;
+        background: #e0f2fe;
+        border: 1.5px solid #0ea5e9;
     }
 
     .badge-low {
-        color: #fef9c3;
-        background: linear-gradient(135deg, rgba(245, 158, 11, 0.42), rgba(236, 72, 153, 0.32));
-        border: 1px solid rgba(253, 224, 71, 0.58);
+        color: #92400e;
+        background: #fef3c7;
+        border: 1.5px solid #f59e0b;
     }
 
     div[data-testid="stSelectbox"] label,
     div[data-testid="stDateInput"] label {
-        color: #f8fafc !important;
-        font-weight: 700 !important;
+        color: #0f172a !important;
+        font-weight: 800 !important;
     }
 
     div[data-testid="stSelectbox"] > div > div,
     div[data-testid="stDateInput"] > div > div {
-        background: rgba(15, 23, 42, 0.80) !important;
-        border: 1px solid rgba(125, 211, 252, 0.38) !important;
-        border-radius: 16px !important;
-        color: #f8fafc !important;
-        backdrop-filter: blur(12px);
+        background: rgba(255, 255, 255, 0.94) !important;
+        border: 1.5px solid rgba(15, 23, 42, 0.20) !important;
+        border-radius: 15px !important;
+        color: #0f172a !important;
+        box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
     }
 
     div[data-testid="stDataFrame"] {
-        border-radius: 22px;
+        border-radius: 20px;
         overflow: hidden;
-        border: 1px solid rgba(244, 114, 182, 0.35);
-        background: rgba(15, 23, 42, 0.78);
-        backdrop-filter: blur(16px);
-        box-shadow: 0 22px 50px rgba(0, 0, 0, 0.48);
+        border: 1.5px solid rgba(15, 23, 42, 0.16);
+        background: rgba(255, 255, 255, 0.96);
+        box-shadow: 0 16px 36px rgba(15, 23, 42, 0.12);
     }
 </style>
 """
@@ -241,7 +240,7 @@ def render_photo_background():
         urls_css = ", ".join(f"url('{u}')" for u in BG_PHOTO_URLS)
         bg_style = (
             f"background-image: {urls_css}, "
-            "linear-gradient(145deg, #0f172a 0%, #134e4a 52%, #1e1b4b 100%);"
+            "linear-gradient(145deg, #ecfdf5 0%, #e0f2fe 52%, #fef3c7 100%);"
         )
 
     st.markdown(
