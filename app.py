@@ -152,7 +152,7 @@ def _finished_matches_sorted(matches):
 
 def build_team_states(matches):
     elo, home_gf, home_ga, home_gp = {}, {}, {}, {}
-    away_gf, away_ga, away_gp = {}, {}, {}, {}
+    away_gf, away_ga, away_gp = {}, {}, {}
     raw_gp, form, last_dt = {}, {}, {}
 
     finished = _finished_matches_sorted(matches)
