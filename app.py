@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
@@ -11,6 +11,7 @@ import streamlit as st
 BASE_URL = "https://api.football-data.org/v4"
 SIM_COUNT = 20000
 RANDOM_SEED = 42
+KST = timezone(timedelta(hours=9))
 
 LEAGUES = {
     "프리미어리그 (PL)": "PL",
@@ -51,9 +52,17 @@ def _parse_dt(iso_str: str) -> datetime | None:
     if not iso_str:
         return None
     try:
-        return datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     except ValueError:
         return None
+
+
+def _format_kst(iso_str: str) -> str:
+    dt = _parse_dt(iso_str)
+    if not dt:
+        return iso_str
+    return dt.astimezone(KST).strftime("%Y-%m-%d %H:%M KST")
 
 
 def load_lineups_cache() -> dict:
@@ -123,7 +132,11 @@ def fetch_all_matches(league_code: str, token: str):
 
 
 def build_team_states(matches: list[dict]):
-    elo, gf, ga, gp, form, last_dt = {}, {}, {}, {}, {}, {}
+    elo = {}
+    home_gf, home_ga, home_gp = {}, {}, {}
+    away_gf, away_ga, away_gp = {}, {}, {}
+    form = {}
+    last_dt = {}
 
     finished = [
         m for m in matches
@@ -132,22 +145,29 @@ def build_team_states(matches: list[dict]):
         and (m.get("score") or {}).get("fullTime", {}).get("away") is not None
     ]
     finished.sort(key=lambda m: m.get("utcDate", ""))
+    total_finished = max(len(finished), 1)
 
-    for m in finished:
+    for idx, m in enumerate(finished):
         h = (m.get("homeTeam") or {}).get("name", "Home")
         a = (m.get("awayTeam") or {}).get("name", "Away")
         hs = int(m["score"]["fullTime"]["home"])
         as_ = int(m["score"]["fullTime"]["away"])
         dt = _parse_dt(m.get("utcDate", ""))
 
+        # 최근 경기일수록 높은 가중치 (0.65 ~ 1.25)
+        recency = 0.65 + 0.60 * ((idx + 1) / total_finished)
+
         for t in (h, a):
             elo.setdefault(t, 1500.0)
-            gf.setdefault(t, 0.0)
-            ga.setdefault(t, 0.0)
-            gp.setdefault(t, 0)
+            home_gf.setdefault(t, 0.0)
+            home_ga.setdefault(t, 0.0)
+            home_gp.setdefault(t, 0)
+            away_gf.setdefault(t, 0.0)
+            away_ga.setdefault(t, 0.0)
+            away_gp.setdefault(t, 0)
             form.setdefault(t, [])
 
-        exp_h = 1.0 / (1.0 + 10.0 ** (-((elo[h] + 60.0) - elo[a]) / 400.0))
+        exp_h = 1.0 / (1.0 + 10.0 ** (-((elo[h] + 65.0) - elo[a]) / 400.0))
         if hs > as_:
             actual_h, h_pts, a_pts = 1.0, 3.0, 0.0
         elif hs == as_:
@@ -155,33 +175,41 @@ def build_team_states(matches: list[dict]):
         else:
             actual_h, h_pts, a_pts = 0.0, 0.0, 3.0
 
-        delta = (24.0 * (1.0 + 0.5 * math.log1p(abs(hs - as_)))) * (actual_h - exp_h)
+        margin_mult = 1.0 + 0.5 * math.log1p(abs(hs - as_))
+        delta = (24.0 * margin_mult * recency) * (actual_h - exp_h)
+
         elo[h] += delta
         elo[a] -= delta
 
-        gf[h] += hs
-        ga[h] += as_
-        gp[h] += 1
-        gf[a] += as_
-        ga[a] += hs
-        gp[a] += 1
+        home_gf[h] += hs * recency
+        home_ga[h] += as_ * recency
+        home_gp[h] += recency
 
-        form[h].append(h_pts)
-        form[a].append(a_pts)
+        away_gf[a] += as_ * recency
+        away_ga[a] += hs_ * recency
+        away_gp[a] += recency
+
+        form[h].append(h_pts * recency)
+        form[a].append(a_pts * recency)
 
         if dt:
             last_dt[h] = dt
             last_dt[a] = dt
 
     states = {}
-    for team in set(elo) | set(gp):
-        n = max(gp.get(team, 0), 1)
+    all_teams = set(elo) | set(home_gp) | set(away_gp)
+    for team in all_teams:
+        h_den = max(home_gp.get(team, 0.0), 0.5)
+        a_den = max(away_gp.get(team, 0.0), 0.5)
         recent = form.get(team, [])[-5:]
-        form_idx = (sum(recent) / (len(recent) * 3.0)) if recent else 0.5
+        form_idx = float(np.clip((sum(recent) / (len(recent) * 3.3)) if recent else 0.5, 0.0, 1.0))
+
         states[team] = {
             "elo": elo.get(team, 1500.0),
-            "att": gf.get(team, 1.3 * n) / n,
-            "def": ga.get(team, 1.3 * n) / n,
+            "h_att": home_gf.get(team, 1.35 * h_den) / h_den,
+            "h_def": home_ga.get(team, 1.25 * h_den) / h_den,
+            "a_att": away_gf.get(team, 1.15 * a_den) / a_den,
+            "a_def": away_ga.get(team, 1.45 * a_den) / a_den,
             "form": form_idx,
             "last_dt": last_dt.get(team),
         }
@@ -209,10 +237,22 @@ def sample_gamma_poisson(rng: np.random.Generator, lam: float, n_sims: int, over
     return rng.poisson(np.clip(lam_sim, 0.05, 6.0))
 
 
+def top_scoreline(sim_h: np.ndarray, sim_a: np.ndarray) -> str:
+    pairs = list(zip(sim_h.tolist(), sim_a.tolist()))
+    if not pairs:
+        return "-"
+    counts = pd.Series(pairs).value_counts()
+    (bh, ba), freq = counts.index[0], int(counts.iloc[0])
+    pct = (freq / len(pairs)) * 100.0
+    return f"{bh}-{ba} ({pct:.1f}%)"
+
+
 def run_auto_simulation(upcoming: list[dict], states: dict, lineups_cache: dict) -> pd.DataFrame:
     rng = np.random.default_rng(RANDOM_SEED)
-    league_avg = float(np.mean([s["att"] for s in states.values()])) if states else 1.35
-    league_avg = max(0.8, min(2.2, league_avg))
+    league_h_avg = float(np.mean([s["h_att"] for s in states.values()])) if states else 1.45
+    league_a_avg = float(np.mean([s["a_att"] for s in states.values()])) if states else 1.20
+    league_h_avg = max(0.8, min(2.4, league_h_avg))
+    league_a_avg = max(0.7, min(2.2, league_a_avg))
 
     rows = []
     for m in upcoming:
@@ -220,14 +260,20 @@ def run_auto_simulation(upcoming: list[dict], states: dict, lineups_cache: dict)
         a = (m.get("awayTeam") or {}).get("name", "Away")
         dt = _parse_dt(m.get("utcDate", ""))
 
-        hs = states.get(h, {"elo": 1500.0, "att": league_avg, "def": league_avg, "form": 0.5})
-        as_ = states.get(a, {"elo": 1500.0, "att": league_avg, "def": league_avg, "form": 0.5})
+        hs = states.get(
+            h,
+            {"elo": 1500.0, "h_att": league_h_avg, "h_def": league_a_avg, "a_att": league_a_avg, "a_def": league_h_avg, "form": 0.5},
+        )
+        as_ = states.get(
+            a,
+            {"elo": 1500.0, "h_att": league_h_avg, "h_def": league_a_avg, "a_att": league_a_avg, "a_def": league_h_avg, "form": 0.5},
+        )
 
         h_rest_elo, h_rest_mult, h_days = rest_factor(hs, dt)
         a_rest_elo, a_rest_mult, a_days = rest_factor(as_, dt)
 
-        h_form_elo = (hs["form"] - 0.5) * 90.0
-        a_form_elo = (as_["form"] - 0.5) * 90.0
+        h_form_elo = (hs["form"] - 0.5) * 95.0
+        a_form_elo = (as_["form"] - 0.5) * 95.0
 
         h_sq_elo = DEFAULT_SQUAD_ELO.get(h, 0.0)
         a_sq_elo = DEFAULT_SQUAD_ELO.get(a, 0.0)
@@ -240,10 +286,10 @@ def run_auto_simulation(upcoming: list[dict], states: dict, lineups_cache: dict)
         h_lineup_elo = (h_att_mult - 1.0) * 180.0 - (h_opp_def_mult - 1.0) * 140.0
         a_lineup_elo = (a_att_mult - 1.0) * 180.0 - (a_opp_def_mult - 1.0) * 140.0
 
-        h_eff_elo = hs["elo"] + 60.0 + h_rest_elo + h_form_elo + h_sq_elo + h_lineup_elo
+        h_eff_elo = hs["elo"] + 65.0 + h_rest_elo + h_form_elo + h_sq_elo + h_lineup_elo
         a_eff_elo = as_["elo"] + a_rest_elo + a_form_elo + a_sq_elo + a_lineup_elo
 
-        elo_factor = math.exp((h_eff_elo - a_eff_elo) / 550.0)
+        elo_factor = math.exp((h_eff_elo - a_eff_elo) / 540.0)
         h_sq_mult = float(np.clip(1.0 + h_sq_elo / 400.0, 0.80, 1.20))
         a_sq_mult = float(np.clip(1.0 + a_sq_elo / 400.0, 0.80, 1.20))
 
@@ -251,12 +297,12 @@ def run_auto_simulation(upcoming: list[dict], states: dict, lineups_cache: dict)
             0.25,
             min(
                 4.5,
-                league_avg
-                * (hs["att"] / league_avg)
-                * (as_["def"] / league_avg)
+                league_h_avg
+                * (hs["h_att"] / league_h_avg)
+                * (as_["a_def"] / league_h_avg)
                 * (elo_factor ** 0.45)
                 * h_rest_mult
-                * (0.90 + 0.20 * hs["form"])
+                * (0.90 + 0.22 * hs["form"])
                 * h_sq_mult
                 * h_att_mult
                 * a_opp_def_mult,
@@ -266,12 +312,12 @@ def run_auto_simulation(upcoming: list[dict], states: dict, lineups_cache: dict)
             0.25,
             min(
                 4.5,
-                league_avg
-                * (as_["att"] / league_avg)
-                * (hs["def"] / league_avg)
+                league_a_avg
+                * (as_["a_att"] / league_a_avg)
+                * (hs["h_def"] / league_a_avg)
                 / (elo_factor ** 0.45)
                 * a_rest_mult
-                * (0.90 + 0.20 * as_["form"])
+                * (0.90 + 0.22 * as_["form"])
                 * a_sq_mult
                 * a_att_mult
                 * h_opp_def_mult,
@@ -284,10 +330,12 @@ def run_auto_simulation(upcoming: list[dict], states: dict, lineups_cache: dict)
         home_win = float(np.mean(sim_h > sim_a)) * 100.0
         draw = float(np.mean(sim_h == sim_a)) * 100.0
         away_win = float(np.mean(sim_h < sim_a)) * 100.0
+        max_prob = max(home_win, draw, away_win)
+        confidence = "높음" if max_prob >= 55 else ("보통" if max_prob >= 43 else "접전")
 
         rows.append(
             {
-                "경기일시(UTC)": m.get("utcDate", ""),
+                "경기일시(KST)": _format_kst(m.get("utcDate", "")),
                 "홈": h,
                 "원정": a,
                 "휴식(홈/원정)": f"{h_days if h_days is not None else '-'} / {a_days if a_days is not None else '-'}",
@@ -296,7 +344,8 @@ def run_auto_simulation(upcoming: list[dict], states: dict, lineups_cache: dict)
                 "무(%)": round(draw, 1),
                 "원정승(%)": round(away_win, 1),
                 "기대득점(xG)": f"{lam_h:.2f} - {lam_a:.2f}",
-                "예상 스코어": f"{int(np.rint(np.mean(sim_h)))} - {int(np.rint(np.mean(sim_a)))}",
+                "최빈 스코어": top_scoreline(sim_h, sim_a),
+                "신뢰도": confidence,
             }
         )
 
@@ -318,7 +367,15 @@ with st.spinner("경기 데이터와 시뮬레이션을 계산하는 중..."):
     states, finished_count = build_team_states(matches)
     lineups_cache = load_lineups_cache()
 
-    upcoming = [m for m in matches if m.get("status") in {"SCHEDULED", "TIMED", "IN_PLAY"}]
+    now_utc = datetime.now(timezone.utc)
+    upcoming = []
+    for m in matches:
+        if m.get("status") not in {"SCHEDULED", "TIMED", "IN_PLAY"}:
+            continue
+        dt = _parse_dt(m.get("utcDate", ""))
+        if dt is None or dt >= now_utc - timedelta(hours=2):
+            upcoming.append(m)
+
     upcoming.sort(key=lambda m: m.get("utcDate", ""))
     upcoming = upcoming[:10]
 
@@ -329,5 +386,5 @@ with st.spinner("경기 데이터와 시뮬레이션을 계산하는 중..."):
     pred_df = run_auto_simulation(upcoming, states, lineups_cache)
 
 lineup_status = "lineups_cache.json 반영됨" if lineups_cache else "라인업 캐시 없음(전적·기본 스쿼드만 반영)"
-st.caption(f"종료 {finished_count}경기 반영 · {lineup_status} · 고정 시드 {SIM_COUNT:,}회 시뮬레이션")
+st.caption(f"종료 {finished_count}경기 반영 · {lineup_status} · KST 기준 · 고정 시드 {SIM_COUNT:,}회 시뮬레이션")
 st.dataframe(pred_df, use_container_width=True)
