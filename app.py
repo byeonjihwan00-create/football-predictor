@@ -373,4 +373,234 @@ def build_backtest_report(matches: list[dict], log_df: pd.DataFrame) -> tuple[pd
         hits.append(hit)
         eval_rows.append(
             {
-                "경기
+                "경기일시(KST)": r.get("kickoff_kst", ""),
+                "홈": r.get("home", ""),
+                "원정": r.get("away", ""),
+                "예측(H/D/A)": f"{ph*100:.1f}% / {pd_*100:.1f}% / {pa*100:.1f}%",
+                "예측결과": pred_out,
+                "실제결과": actual_out,
+                "실제스코어": actual_score,
+                "적중": "O" if hit else "X",
+            }
+        )
+
+    if not eval_rows:
+        return pd.DataFrame(), {}
+
+    metrics = {
+        "evaluated": len(eval_rows),
+        "accuracy": float(np.mean(hits)) * 100.0,
+        "brier": float(np.mean(brier_scores)),
+        "log_loss": float(np.mean(log_losses)),
+    }
+    return pd.DataFrame(eval_rows), metrics
+
+
+def run_auto_simulation(upcoming: list[dict], states: dict, league_h_att: float, league_a_att: float, lineups_cache: dict):
+    display_rows = []
+    log_rows = []
+
+    for m in upcoming:
+        h = (m.get("homeTeam") or {}).get("name", "Home")
+        a = (m.get("awayTeam") or {}).get("name", "Away")
+        dt = _parse_dt(m.get("utcDate", ""))
+        kickoff_kst = _format_kst(m.get("utcDate", ""))
+        seed = _match_seed(m, h, a)
+        rng = np.random.default_rng(seed)
+
+        hs = states.get(
+            h,
+            {"elo": 1500.0, "h_att": league_h_att, "h_def": league_a_att, "a_att": league_a_att, "a_def": league_h_att, "form": 0.5, "gp": 0},
+        )
+        as_ = states.get(
+            a,
+            {"elo": 1500.0, "h_att": league_h_att, "h_def": league_a_att, "a_att": league_a_att, "a_def": league_h_att, "form": 0.5, "gp": 0},
+        )
+
+        h_rest_elo, h_rest_mult, h_days = rest_factor(hs, dt)
+        a_rest_elo, a_rest_mult, a_days = rest_factor(as_, dt)
+
+        h_form_elo = (hs["form"] - 0.5) * 95.0
+        a_form_elo = (as_["form"] - 0.5) * 95.0
+
+        h_sq_elo = DEFAULT_SQUAD_ELO.get(h, 0.0)
+        a_sq_elo = DEFAULT_SQUAD_ELO.get(a, 0.0)
+
+        match_lineup = lineups_cache.get(f"{h} vs {a}", {})
+        h_att_mult, h_opp_def_mult, h_inj = lineup_strength_delta(match_lineup.get("home"))
+        a_att_mult, a_opp_def_mult, a_inj = lineup_strength_delta(match_lineup.get("away"))
+
+        h_lineup_elo = (h_att_mult - 1.0) * 180.0 - (h_opp_def_mult - 1.0) * 140.0
+        a_lineup_elo = (a_att_mult - 1.0) * 180.0 - (a_opp_def_mult - 1.0) * 140.0
+
+        h_eff_elo = hs["elo"] + 65.0 + h_rest_elo + h_form_elo + h_sq_elo + h_lineup_elo
+        a_eff_elo = as_["elo"] + a_rest_elo + a_form_elo + a_sq_elo + a_lineup_elo
+
+        elo_factor = math.exp((h_eff_elo - a_eff_elo) / 540.0)
+        h_sq_mult = float(np.clip(1.0 + h_sq_elo / 400.0, 0.80, 1.20))
+        a_sq_mult = float(np.clip(1.0 + a_sq_elo / 400.0, 0.80, 1.20))
+
+        lam_h = max(
+            0.25,
+            min(
+                4.5,
+                league_h_att
+                * (hs["h_att"] / max(league_h_att, 0.5))
+                * (as_["a_def"] / max(league_h_att, 0.5))
+                * (elo_factor ** 0.45)
+                * h_rest_mult
+                * (0.90 + 0.22 * hs["form"])
+                * h_sq_mult
+                * h_att_mult
+                * a_opp_def_mult,
+            ),
+        )
+        lam_a = max(
+            0.25,
+            min(
+                4.5,
+                league_a_att
+                * (as_["a_att"] / max(league_a_att, 0.5))
+                * (hs["h_def"] / max(league_a_att, 0.5))
+                / (elo_factor ** 0.45)
+                * a_rest_mult
+                * (0.90 + 0.22 * as_["form"])
+                * a_sq_mult
+                * a_att_mult
+                * h_opp_def_mult,
+            ),
+        )
+
+        sim_h, sim_a, probs, extra, _ = sample_dixon_coles_gamma_poisson(rng, lam_h, lam_a, SIM_COUNT)
+        p_h, p_d, p_a = float(probs[0]), float(probs[1]), float(probs[2])
+        p_o25, p_btts = float(extra[0]), float(extra[1])
+
+        xpts_h = p_h * 3.0 + p_d * 1.0
+        xpts_a = p_a * 3.0 + p_d * 1.0
+        conf = confidence_label([p_h, p_d, p_a])
+
+        display_rows.append(
+            {
+                "경기일시(KST)": kickoff_kst,
+                "홈": h,
+                "원정": a,
+                "휴식(홈/원정)": f"{h_days if h_days is not None else '-'} / {a_days if a_days is not None else '-'}",
+                "부상(홈/원정)": f"{h_inj} / {a_inj}",
+                "홈승(%)": round(p_h * 100.0, 1),
+                "무(%)": round(p_d * 100.0, 1),
+                "원정승(%)": round(p_a * 100.0, 1),
+                "xG": f"{lam_h:.2f} - {lam_a:.2f}",
+                "xPTS": f"{xpts_h:.2f} - {xpts_a:.2f}",
+                "O2.5(%)": round(p_o25, 1),
+                "BTTS(%)": round(p_btts, 1),
+                "최빈스코어": top_scoreline(sim_h, sim_a),
+                "신뢰도": conf,
+            }
+        )
+
+        log_rows.append(
+            {
+                "match_id": str(m.get("id", f"{kickoff_kst}_{h}_{a}")),
+                "kickoff_kst": kickoff_kst,
+                "home": h,
+                "away": a,
+                "p_home": p_h,
+                "p_draw": p_d,
+                "p_away": p_a,
+            }
+        )
+
+    return pd.DataFrame(display_rows), log_rows
+
+
+st.set_page_config(page_title="AI 축구 승률 예측기", page_icon="⚽", layout="centered")
+st.title("⚽ AI 축구 승률 예측기")
+
+selected_league = st.selectbox("리그 선택", list(LEAGUES.keys()))
+token = get_api_token()
+
+with st.spinner("20,000회 시뮬레이션 계산 중..."):
+    matches, err = fetch_all_matches(LEAGUES[selected_league], token)
+    if err:
+        st.warning(err)
+        st.stop()
+
+    states, finished_count, league_h_att, league_a_att = build_team_states(matches)
+    lineups_cache = load_lineups_cache()
+
+    now_utc = datetime.now(timezone.utc)
+    upcoming = [
+        m for m in matches
+        if m.get("status") in {"SCHEDULED", "TIMED", "IN_PLAY"}
+        and ((dt := _parse_dt(m.get("utcDate", ""))) is None or dt >= now_utc - timedelta(hours=2))
+    ]
+    upcoming.sort(key=lambda m: m.get("utcDate", ""))
+    upcoming = upcoming[:12]
+
+    if not upcoming:
+        st.info("현재 예정된 경기가 없습니다.")
+        st.stop()
+
+    pred_df, log_rows = run_auto_simulation(upcoming, states, league_h_att, league_a_att, lineups_cache)
+    log_df = persist_predictions(LEAGUES[selected_league], log_rows)
+
+score_board = pd.DataFrame(
+    {
+        "일시(KST)": pred_df["경기일시(KST)"],
+        "경기": pred_df["홈"] + " vs " + pred_df["원정"],
+        "예상 스코어": pred_df["최빈스코어"],
+    }
+)
+st.dataframe(score_board, use_container_width=True, hide_index=True)
+
+b1, b2, b3 = st.columns(3)
+show_detail = b1.button("상세 분석 열기", use_container_width=True)
+show_backtest = b2.button("백테스트 열기", use_container_width=True)
+with b3:
+    if not log_df.empty:
+        st.download_button(
+            "로그 CSV 저장",
+            data=log_df.to_csv(index=False).encode("utf-8-sig"),
+            file_name="predictions_log.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+
+if "active_panel" not in st.session_state:
+    st.session_state.active_panel = None
+if show_detail:
+    st.session_state.active_panel = "detail"
+elif show_backtest:
+    st.session_state.active_panel = "backtest"
+
+if st.session_state.active_panel == "detail":
+    labels = [f"{r['경기일시(KST)']} | {r['홈']} vs {r['원정']}" for _, r in pred_df.iterrows()]
+    idx = st.selectbox("경기 선택", range(len(labels)), format_func=lambda i: labels[i])
+    row = pred_df.iloc[idx]
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("홈승", f"{row['홈승(%)']}%")
+    c2.metric("무승부", f"{row['무(%)']}%")
+    c3.metric("원정승", f"{row['원정승(%)']}%")
+
+    d1, d2, d3, d4 = st.columns(4)
+    d1.metric("xG", row["xG"])
+    d2.metric("xPTS", row["xPTS"])
+    d3.metric("O2.5", f"{row['O2.5(%)']}%")
+    d4.metric("BTTS", f"{row['BTTS(%)']}%")
+    st.caption(
+        f"신뢰도: {row['신뢰도']} · 휴식(홈/원정): {row['휴식(홈/원정)']}일 · "
+        f"부상(홈/원정): {row['부상(홈/원정)']} · 종료 {finished_count}경기 반영"
+    )
+
+elif st.session_state.active_panel == "backtest":
+    bt_df, metrics = build_backtest_report(matches, log_df)
+    if not metrics:
+        st.info("아직 종료된 경기와 매칭된 예측 로그가 없습니다.")
+    else:
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("채점 경기", f"{metrics['evaluated']}")
+        m2.metric("적중률", f"{metrics['accuracy']:.1f}%")
+        m3.metric("Brier Score", f"{metrics['brier']:.4f}")
+        m4.metric("Log Loss", f"{metrics['log_loss']:.4f}")
+        st.dataframe(bt_df, use_container_width=True, hide_index=True)
