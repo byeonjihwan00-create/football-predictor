@@ -38,7 +38,7 @@ DEFAULT_SQUAD_ELO = {
 POS_WEIGHT = {"FW": 1.35, "MF": 1.15, "DF": 1.20, "GK": 1.25}
 
 
-def get_api_token() -> str:
+def get_api_token():
     raw = ""
     try:
         if "FOOTBALL_DATA_API_KEY" in st.secrets:
@@ -51,7 +51,7 @@ def get_api_token() -> str:
     return cleaned.encode("ascii", "ignore").decode("ascii").strip()
 
 
-def _parse_dt(iso_str: str) -> datetime | None:
+def _parse_dt(iso_str):
     if not iso_str:
         return None
     try:
@@ -61,20 +61,20 @@ def _parse_dt(iso_str: str) -> datetime | None:
         return None
 
 
-def _format_kst(iso_str: str) -> str:
+def _format_kst(iso_str):
     dt = _parse_dt(iso_str)
     if not dt:
         return iso_str
     return dt.astimezone(KST).strftime("%Y-%m-%d %H:%M")
 
 
-def _match_seed(match: dict, home: str, away: str) -> int:
+def _match_seed(match, home, away):
     raw_key = f"{match.get('id', '')}|{match.get('utcDate', '')}|{home}|{away}"
     digest = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
     return int(digest[:8], 16)
 
 
-def load_lineups_cache() -> dict:
+def load_lineups_cache():
     path = Path(__file__).resolve().parent / "lineups_cache.json"
     if not path.exists():
         return {}
@@ -85,10 +85,9 @@ def load_lineups_cache() -> dict:
         return {}
 
 
-def lineup_strength_delta(lineup: list[dict] | None) -> tuple[float, float, int]:
+def lineup_strength_delta(lineup):
     if not lineup:
         return 1.0, 1.0, 0
-
     injured_count = sum(1 for p in lineup if p.get("injured"))
     starters = [p for p in lineup if p.get("starter") and not p.get("injured")]
     if len(starters) < 7:
@@ -109,17 +108,15 @@ def lineup_strength_delta(lineup: list[dict] | None) -> tuple[float, float, int]
             def_scores.append(rel)
 
     att_mult = float(np.clip(1.0 + (float(np.mean(att_scores)) if att_scores else 0.0), 0.85, 1.18))
-    opp_concede_mult = float(
-        np.clip(1.0 - (float(np.mean(def_scores)) if def_scores else 0.0) * 0.6, 0.82, 1.18)
-    )
+    opp_concede_mult = float(np.clip(1.0 - (float(np.mean(def_scores)) if def_scores else 0.0) * 0.6, 0.82, 1.18))
     return att_mult, opp_concede_mult, injured_count
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def fetch_all_matches(league_code: str, token: str):
+def fetch_all_matches(league_code, token):
     clean_token = (token or "").encode("ascii", "ignore").decode("ascii").strip()
     if not clean_token:
-        return [], "FOOTBALL_DATA_API_KEY가 설정되지 않았습니다. Streamlit Secrets를 확인해 주세요."
+        return [], "FOOTBALL_DATA_API_KEY가 설정되지 않았습니다."
 
     headers = {"X-Auth-Token": clean_token}
     url = f"{BASE_URL}/competitions/{league_code}/matches"
@@ -129,7 +126,7 @@ def fetch_all_matches(league_code: str, token: str):
         return [], f"API 요청 오류: {exc}"
 
     if resp.status_code == 403:
-        return [], "API 권한 오류(403): 토큰이나 리그 구독 권한을 확인해 주세요."
+        return [], "API 권한 오류(403): 토큰이나 리그 권한을 확인해 주세요."
     if resp.status_code == 429:
         return [], "API 호출 한도 초과(429): 잠시 후 다시 시도해 주세요."
     if resp.status_code != 200:
@@ -140,7 +137,7 @@ def fetch_all_matches(league_code: str, token: str):
     return matches if isinstance(matches, list) else [], None
 
 
-def _finished_matches_sorted(matches: list[dict]) -> list[dict]:
+def _finished_matches_sorted(matches):
     finished = [
         m
         for m in matches
@@ -152,13 +149,10 @@ def _finished_matches_sorted(matches: list[dict]) -> list[dict]:
     return finished
 
 
-def build_team_states(matches: list[dict]):
-    elo = {}
-    home_gf, home_ga, home_gp = {}, {}, {}
-    away_gf, away_ga, away_gp = {}, {}, {}
-    raw_gp = {}
-    form = {}
-    last_dt = {}
+def build_team_states(matches):
+    elo, home_gf, home_ga, home_gp = {}, {}, {}, {}
+    away_gf, away_ga, away_gp = {}, {}, {}, {}
+    raw_gp, form, last_dt = {}, {}, {}
 
     finished = _finished_matches_sorted(matches)
     total_finished = max(len(finished), 1)
@@ -190,8 +184,7 @@ def build_team_states(matches: list[dict]):
         else:
             actual_h, h_pts, a_pts = 0.0, 0.0, 3.0
 
-        margin_mult = 1.0 + 0.5 * math.log1p(abs(hs - as_))
-        delta = (24.0 * margin_mult * recency) * (actual_h - exp_h)
+        delta = (24.0 * (1.0 + 0.5 * math.log1p(abs(hs - as_))) * recency) * (actual_h - exp_h)
         elo[h] += delta
         elo[a] -= delta
 
@@ -208,7 +201,6 @@ def build_team_states(matches: list[dict]):
 
         form[h].append(h_pts * recency)
         form[a].append(a_pts * recency)
-
         if dt:
             last_dt[h] = dt
             last_dt[a] = dt
@@ -220,53 +212,24 @@ def build_team_states(matches: list[dict]):
     for team in set(elo) | set(raw_gp):
         gp_n = raw_gp.get(team, 0)
         shrink = gp_n / (gp_n + 6.0)
-
         h_den = max(home_gp.get(team, 0.0), 0.5)
         a_den = max(away_gp.get(team, 0.0), 0.5)
-
-        h_att_raw = home_gf.get(team, league_h_att * h_den) / h_den
-        h_def_raw = home_ga.get(team, league_a_att * h_den) / h_den
-        a_att_raw = away_gf.get(team, league_a_att * a_den) / a_den
-        a_def_raw = away_ga.get(team, league_h_att * a_den) / a_den
-
         recent = form.get(team, [])[-5:]
         form_idx = float(np.clip((sum(recent) / (len(recent) * 3.3)) if recent else 0.5, 0.0, 1.0))
 
         states[team] = {
             "elo": elo.get(team, 1500.0),
-            "h_att": shrink * h_att_raw + (1.0 - shrink) * league_h_att,
-            "h_def": shrink * h_def_raw + (1.0 - shrink) * league_a_att,
-            "a_att": shrink * a_att_raw + (1.0 - shrink) * league_a_att,
-            "a_def": shrink * a_def_raw + (1.0 - shrink) * league_h_att,
+            "h_att": shrink * (home_gf.get(team, league_h_att * h_den) / h_den) + (1.0 - shrink) * league_h_att,
+            "h_def": shrink * (home_ga.get(team, league_a_att * h_den) / h_den) + (1.0 - shrink) * league_a_att,
+            "a_att": shrink * (away_gf.get(team, league_a_att * a_den) / a_den) + (1.0 - shrink) * league_a_att,
+            "a_def": shrink * (away_ga.get(team, league_h_att * a_den) / a_den) + (1.0 - shrink) * league_h_att,
             "form": form_idx,
-            "gp": gp_n,
             "last_dt": last_dt.get(team),
         }
     return states, len(finished), league_h_att, league_a_att
 
 
-def rest_factor(team_state: dict, match_dt: datetime | None) -> tuple[float, float, float | None]:
+def rest_factor(team_state, match_dt):
     last = team_state.get("last_dt")
     if not last or not match_dt:
         return 0.0, 1.0, None
-    days = (match_dt - last).total_seconds() / 86400.0
-    if days < 0:
-        return 0.0, 1.0, None
-    if days < 3.0:
-        return -35.0 * (3.0 - days), 0.90, round(days, 1)
-    if days <= 8.0:
-        return 10.0, 1.03, round(days, 1)
-    return -12.0, 0.97, round(days, 1)
-
-
-def sample_dixon_coles_gamma_poisson(
-    rng: np.random.Generator,
-    lam_h: float,
-def sample_dixon_coles_gamma_poisson(
-    rng: np.random.Generator,
-    lam_h: float,
-    lam_a: float,
-    n_sims: int,
-    rho: float = -0.06,
-    overdisp: float = 0.18,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
