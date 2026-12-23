@@ -142,7 +142,8 @@ def fetch_all_matches(league_code: str, token: str):
 
 def _finished_matches_sorted(matches: list[dict]) -> list[dict]:
     finished = [
-        m for m in matches
+        m
+        for m in matches
         if m.get("status") == "FINISHED"
         and (m.get("score") or {}).get("fullTime", {}).get("home") is not None
         and (m.get("score") or {}).get("fullTime", {}).get("away") is not None
@@ -241,4 +242,28 @@ def build_team_states(matches: list[dict]):
             "gp": gp_n,
             "last_dt": last_dt.get(team),
         }
-    return states, len(finished), league_h_att, league
+    return states, len(finished), league_h_att, league_a_att
+
+
+def rest_factor(team_state: dict, match_dt: datetime | None) -> tuple[float, float, float | None]:
+    last = team_state.get("last_dt")
+    if not last or not match_dt:
+        return 0.0, 1.0, None
+    days = (match_dt - last).total_seconds() / 86400.0
+    if days < 0:
+        return 0.0, 1.0, None
+    if days < 3.0:
+        return -35.0 * (3.0 - days), 0.90, round(days, 1)
+    if days <= 8.0:
+        return 10.0, 1.03, round(days, 1)
+    return -12.0, 0.97, round(days, 1)
+
+
+def sample_dixon_coles_gamma_poisson(
+    rng: np.random.Generator,
+    lam_h: float,
+    lam_a: float,
+    n_sims: int,
+    rho: float = -0.06,
+    overdisp: float = 0.18,
+) -> tuple[np.ndarray, np.ndarray,
