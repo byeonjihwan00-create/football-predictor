@@ -14,7 +14,7 @@ st.set_page_config(page_title="AI 축구 승률 예측기", page_icon="⚽", lay
 
 BASE_URL = "https://api.football-data.org/v4"
 SIM_COUNT = 20000
-BACKTEST_SIM_COUNT = 2000
+BACKTEST_SIM_COUNT = 3000
 BACKTEST_WINDOW = 30
 KST = timezone(timedelta(hours=9))
 LOG_PATH = Path(__file__).resolve().parent / "predictions_log.csv"
@@ -28,17 +28,17 @@ LEAGUES = {
 }
 
 DEFAULT_SQUAD_ELO = {
-    "Manchester City FC": 35.0,
-    "Arsenal FC": 30.0,
-    "Liverpool FC": 32.0,
-    "Real Madrid CF": 38.0,
-    "FC Barcelona": 32.0,
-    "FC Bayern München": 35.0,
-    "Inter Milan": 25.0,
-    "Paris Saint-Germain FC": 28.0,
+    "Manchester City FC": 18.0,
+    "Arsenal FC": 14.0,
+    "Liverpool FC": 15.0,
+    "Real Madrid CF": 20.0,
+    "FC Barcelona": 16.0,
+    "FC Bayern München": 18.0,
+    "Inter Milan": 12.0,
+    "Paris Saint-Germain FC": 14.0,
 }
 
-POS_WEIGHT = {"FW": 1.35, "MF": 1.15, "DF": 1.20, "GK": 1.25}
+POS_WEIGHT = {"FW": 1.30, "MF": 1.15, "DF": 1.20, "GK": 1.20}
 
 
 def get_api_token():
@@ -94,7 +94,7 @@ def lineup_strength_delta(lineup):
     injured_count = sum(1 for p in lineup if p.get("injured"))
     starters = [p for p in lineup if p.get("starter") and not p.get("injured")]
     if len(starters) < 7:
-        return 0.96, 1.04, injured_count
+        return 0.97, 1.03, injured_count
 
     att_scores, def_scores = [], []
     for p in starters:
@@ -104,14 +104,14 @@ def lineup_strength_delta(lineup):
             rating = float(p.get("rating", 7.0))
         except (TypeError, ValueError):
             rating = 7.0
-        rel = (rating - 7.0) * 0.04 * w
+        rel = (rating - 7.0) * 0.03 * w
         if pos in {"FW", "MF"}:
             att_scores.append(rel)
         if pos in {"DF", "GK", "MF"}:
             def_scores.append(rel)
 
-    att_mult = float(np.clip(1.0 + (float(np.mean(att_scores)) if att_scores else 0.0), 0.85, 1.18))
-    opp_concede_mult = float(np.clip(1.0 - (float(np.mean(def_scores)) if def_scores else 0.0) * 0.6, 0.82, 1.18))
+    att_mult = float(np.clip(1.0 + (float(np.mean(att_scores)) if att_scores else 0.0), 0.88, 1.14))
+    opp_concede_mult = float(np.clip(1.0 - (float(np.mean(def_scores)) if def_scores else 0.0) * 0.5, 0.86, 1.14))
     return att_mult, opp_concede_mult, injured_count
 
 
@@ -164,7 +164,7 @@ def build_team_states(matches):
         hs = int(m["score"]["fullTime"]["home"])
         as_ = int(m["score"]["fullTime"]["away"])
         dt = _parse_dt(m.get("utcDate", ""))
-        recency = 0.65 + 0.60 * ((idx + 1) / total_finished)
+        recency = 0.70 + 0.45 * ((idx + 1) / total_finished)
 
         for t in (h, a):
             elo.setdefault(t, 1500.0)
@@ -177,7 +177,7 @@ def build_team_states(matches):
             raw_gp[t] = raw_gp.get(t, 0) + 1
             form.setdefault(t, [])
 
-        exp_h = 1.0 / (1.0 + 10.0 ** (-((elo[h] + 65.0) - elo[a]) / 400.0))
+        exp_h = 1.0 / (1.0 + 10.0 ** (-((elo[h] + 50.0) - elo[a]) / 400.0))
         if hs > as_:
             actual_h, h_pts, a_pts = 1.0, 3.0, 0.0
         elif hs == as_:
@@ -185,12 +185,13 @@ def build_team_states(matches):
         else:
             actual_h, h_pts, a_pts = 0.0, 0.0, 3.0
 
-        delta = (24.0 * (1.0 + 0.5 * math.log1p(abs(hs - as_))) * recency) * (actual_h - exp_h)
+        margin_mult = 1.0 + 0.25 * math.log1p(abs(hs - as_))
+        delta = (18.0 * margin_mult * recency) * (actual_h - exp_h)
         elo[h] += delta
         elo[a] -= delta
 
-        opp_a_str = float(np.clip(elo[a] / 1500.0, 0.85, 1.20))
-        opp_h_str = float(np.clip(elo[h] / 1500.0, 0.85, 1.20))
+        opp_a_str = float(np.clip(elo[a] / 1500.0, 0.88, 1.15))
+        opp_h_str = float(np.clip(elo[h] / 1500.0, 0.88, 1.15))
 
         home_gf[h] += (hs / opp_a_str) * recency
         home_ga[h] += (as_ * opp_a_str) * recency
@@ -212,7 +213,7 @@ def build_team_states(matches):
     states = {}
     for team in set(elo) | set(raw_gp):
         gp_n = raw_gp.get(team, 0)
-        shrink = gp_n / (gp_n + 6.0)
+        shrink = gp_n / (gp_n + 10.0)
         h_den = max(home_gp.get(team, 0.0), 0.5)
         a_den = max(away_gp.get(team, 0.0), 0.5)
         recent = form.get(team, [])[-5:]
@@ -223,7 +224,7 @@ def build_team_states(matches):
             "h_att": shrink * (home_gf.get(team, league_h_att * h_den) / h_den) + (1.0 - shrink) * league_h_att,
             "h_def": shrink * (home_ga.get(team, league_a_att * h_den) / h_den) + (1.0 - shrink) * league_a_att,
             "a_att": shrink * (away_gf.get(team, league_a_att * a_den) / a_den) + (1.0 - shrink) * league_a_att,
-            "a_def": shrink * (away_ga.get(team, league_h_att * a_den) / a_den) + (1.0 - shrink) * league_h_att,
+            "a_def": shrink * (away_ga.get(team, league_h_att * a_den) / h_den) + (1.0 - shrink) * league_h_att,
             "form": form_idx,
             "gp": gp_n,
             "last_dt": last_dt.get(team),
@@ -239,45 +240,54 @@ def rest_factor(team_state, match_dt):
     if days < 0:
         return 0.0, 1.0, None
     if days < 3.0:
-        return -35.0 * (3.0 - days), 0.90, round(days, 1)
+        return -20.0 * (3.0 - days), 0.94, round(days, 1)
     if days <= 8.0:
-        return 10.0, 1.03, round(days, 1)
-    return -12.0, 0.97, round(days, 1)
+        return 6.0, 1.02, round(days, 1)
+    return -8.0, 0.98, round(days, 1)
 
 
-def sample_dixon_coles_gamma_poisson(rng, lam_h, lam_a, n_sims, rho=-0.06, overdisp=0.18):
-    shape_h = max(0.5, lam_h / max(overdisp, 0.05))
-    shape_a = max(0.5, lam_a / max(overdisp, 0.05))
+def calibrate_probs(probs, temp=1.18, draw_boost=0.02):
+    p_h, p_d, p_a = [max(float(p), 1e-6) for p in probs]
+    scaled = [p ** (1.0 / temp) for p in (p_h, p_d, p_a)]
+    total = sum(scaled)
+    sh, sd, sa = [x / total for x in scaled]
+    sd = min(sd + draw_boost, 0.36)
+    rem = max(1.0 - sd, 1e-6)
+    denom = max(sh + sa, 1e-6)
+    return [sh / denom * rem, sd, sa / denom * rem]
+
+
+def sample_dixon_coles_gamma_poisson(rng, lam_h, lam_a, n_sims, rho=-0.04, overdisp=0.14):
+    shape_h = max(0.8, lam_h / max(overdisp, 0.05))
+    shape_a = max(0.8, lam_a / max(overdisp, 0.05))
     lh = rng.gamma(shape=shape_h, scale=lam_h / shape_h, size=n_sims)
     la = rng.gamma(shape=shape_a, scale=lam_a / shape_a, size=n_sims)
     sh = rng.poisson(np.clip(lh, 0.05, 6.0))
     sa = rng.poisson(np.clip(la, 0.05, 6.0))
 
     tau = np.ones(n_sims, dtype=np.float64)
-    tau[(sh == 0) & (sa == 0)] = max(0.2, 1.0 - lam_h * lam_a * rho)
-    tau[(sh == 1) & (sa == 0)] = max(0.2, 1.0 + lam_a * rho)
-    tau[(sh == 0) & (sa == 1)] = max(0.2, 1.0 + lam_h * rho)
-    tau[(sh == 1) & (sa == 1)] = max(0.2, 1.0 - rho)
+    tau[(sh == 0) & (sa == 0)] = max(0.3, 1.0 - lam_h * lam_a * rho)
+    tau[(sh == 1) & (sa == 0)] = max(0.3, 1.0 + lam_a * rho)
+    tau[(sh == 0) & (sa == 1)] = max(0.3, 1.0 + lam_h * rho)
+    tau[(sh == 1) & (sa == 1)] = max(0.3, 1.0 - rho)
 
     weights = tau / np.sum(tau)
     idx = rng.choice(n_sims, size=n_sims, replace=True, p=weights)
     fh, fa = sh[idx], sa[idx]
 
-    p_h = float(np.mean(fh > fa))
-    p_d = float(np.mean(fh == fa))
-    p_a = float(np.mean(fh < fa))
+    raw_probs = [float(np.mean(fh > fa)), float(np.mean(fh == fa)), float(np.mean(fh < fa))]
+    probs = calibrate_probs(raw_probs)
     p_o25 = float(np.mean((fh + fa) >= 3)) * 100.0
     p_btts = float(np.mean((fh > 0) & (fa > 0))) * 100.0
-    return fh, fa, [p_h, p_d, p_a], [p_o25, p_btts]
+    return fh, fa, probs, [p_o25, p_btts]
 
 
 def confidence_label(probs):
-    clipped = [max(p, 1e-9) for p in probs]
-    entropy = -sum(p * math.log(p) for p in clipped) / math.log(3.0)
-    max_p = max(probs)
-    if max_p >= 0.56 and entropy <= 0.82:
+    ordered = sorted(probs, reverse=True)
+    margin = ordered[0] - ordered[1]
+    if ordered[0] >= 0.58 and margin >= 0.22:
         return "높음"
-    if max_p >= 0.43 and entropy <= 0.94:
+    if ordered[0] >= 0.45 and margin >= 0.11:
         return "보통"
     return "접전/이변주의"
 
@@ -312,8 +322,8 @@ def predict_single_match(match, states, league_h_att, league_a_att, lineups_cach
     h_rest_elo, h_rest_mult, h_days = rest_factor(hs, dt)
     a_rest_elo, a_rest_mult, a_days = rest_factor(as_, dt)
 
-    h_form_elo = (hs["form"] - 0.5) * 95.0
-    a_form_elo = (as_["form"] - 0.5) * 95.0
+    h_form_elo = (hs["form"] - 0.5) * 55.0
+    a_form_elo = (as_["form"] - 0.5) * 55.0
     h_sq_elo = DEFAULT_SQUAD_ELO.get(h, 0.0)
     a_sq_elo = DEFAULT_SQUAD_ELO.get(a, 0.0)
 
@@ -321,42 +331,32 @@ def predict_single_match(match, states, league_h_att, league_a_att, lineups_cach
     h_att_mult, h_opp_def_mult, h_inj = lineup_strength_delta(match_lineup.get("home"))
     a_att_mult, a_opp_def_mult, a_inj = lineup_strength_delta(match_lineup.get("away"))
 
-    h_lineup_elo = (h_att_mult - 1.0) * 180.0 - (h_opp_def_mult - 1.0) * 140.0
-    a_lineup_elo = (a_att_mult - 1.0) * 180.0 - (a_opp_def_mult - 1.0) * 140.0
-
-    h_eff_elo = hs["elo"] + 65.0 + h_rest_elo + h_form_elo + h_sq_elo + h_lineup_elo
-    a_eff_elo = as_["elo"] + a_rest_elo + a_form_elo + a_sq_elo + a_lineup_elo
-
-    elo_factor = math.exp((h_eff_elo - a_eff_elo) / 540.0)
-    h_sq_mult = float(np.clip(1.0 + h_sq_elo / 400.0, 0.80, 1.20))
-    a_sq_mult = float(np.clip(1.0 + a_sq_elo / 400.0, 0.80, 1.20))
+    h_eff_elo = hs["elo"] + 50.0 + h_rest_elo + h_form_elo + h_sq_elo
+    a_eff_elo = as_["elo"] + a_rest_elo + a_form_elo + a_sq_elo
+    elo_factor = math.exp((h_eff_elo - a_eff_elo) / 560.0)
 
     lam_h = max(
-        0.25,
+        0.30,
         min(
-            4.5,
+            4.2,
             league_h_att
             * (hs["h_att"] / max(league_h_att, 0.5))
             * (as_["a_def"] / max(league_h_att, 0.5))
-            * (elo_factor ** 0.45)
+            * (elo_factor ** 0.35)
             * h_rest_mult
-            * (0.90 + 0.22 * hs["form"])
-            * h_sq_mult
             * h_att_mult
             * a_opp_def_mult,
         ),
     )
     lam_a = max(
-        0.25,
+        0.30,
         min(
-            4.5,
+            4.2,
             league_a_att
             * (as_["a_att"] / max(league_a_att, 0.5))
             * (hs["h_def"] / max(league_a_att, 0.5))
-            / (elo_factor ** 0.45)
+            / (elo_factor ** 0.35)
             * a_rest_mult
-            * (0.90 + 0.22 * as_["form"])
-            * a_sq_mult
             * a_att_mult
             * h_opp_def_mult,
         ),
@@ -365,6 +365,8 @@ def predict_single_match(match, states, league_h_att, league_a_att, lineups_cach
     sim_h, sim_a, probs, extra = sample_dixon_coles_gamma_poisson(rng, lam_h, lam_a, n_sims)
     p_h, p_d, p_a = probs
     p_o25, p_btts = extra
+    pred_out = "홈승" if p_h >= p_d and p_h >= p_a else ("무승부" if p_d >= p_a else "원정승")
+    margin_pct = round((max(probs) - sorted(probs)[1]) * 100.0, 1)
 
     return {
         "match_id": str(match.get("id", f"{kickoff_kst}_{h}_{a}")),
@@ -373,6 +375,8 @@ def predict_single_match(match, states, league_h_att, league_a_att, lineups_cach
         "원정": a,
         "경기": f"{h} vs {a}",
         "예상 스코어": top_scoreline(sim_h, sim_a),
+        "추천": pred_out,
+        "격차(%p)": margin_pct,
         "p_h": p_h,
         "p_d": p_d,
         "p_a": p_a,
@@ -413,12 +417,13 @@ def run_rolling_backtest(league_code, token, window=BACKTEST_WINDOW):
         return pd.DataFrame(), {}
 
     finished = _finished_matches_sorted(matches)
-    if len(finished) < 12:
+    if len(finished) < 22:
         return pd.DataFrame(), {}
 
-    start_idx = max(8, len(finished) - window)
+    start_idx = max(16, len(finished) - window)
     eval_rows = []
     brier_scores, log_losses, hits = [], [], []
+    high_conf_hits, high_conf_total = 0, 0
 
     for i in range(start_idx, len(finished)):
         history = finished[:i]
@@ -440,12 +445,17 @@ def run_rolling_backtest(league_code, token, window=BACKTEST_WINDOW):
         hit = 1 if pred_out == actual_out else 0
         hits.append(hit)
 
+        if pred["신뢰도"] in {"높음", "보통"}:
+            high_conf_total += 1
+            high_conf_hits += hit
+
         eval_rows.append(
             {
                 "일시(KST)": pred["일시(KST)"],
                 "경기": pred["경기"],
                 "예측": pred_out,
                 "실제": actual_out,
+                "신뢰도": pred["신뢰도"],
                 "스코어": f"{hs}-{fa}",
                 "적중": "O" if hit else "X",
             }
@@ -454,9 +464,12 @@ def run_rolling_backtest(league_code, token, window=BACKTEST_WINDOW):
     if not eval_rows:
         return pd.DataFrame(), {}
 
+    filtered_acc = (high_conf_hits / high_conf_total * 100.0) if high_conf_total else 0.0
     return pd.DataFrame(eval_rows), {
         "evaluated": len(eval_rows),
         "accuracy": float(np.mean(hits)) * 100.0,
+        "filtered_accuracy": filtered_acc,
+        "filtered_n": high_conf_total,
         "brier": float(np.mean(brier_scores)),
         "log_loss": float(np.mean(log_losses)),
     }
@@ -548,8 +561,8 @@ def main():
             d3.metric("O2.5", f"{p['O2.5(%)']}%")
             d4.metric("BTTS", f"{p['BTTS(%)']}%")
             st.caption(
-                f"신뢰도: {p['신뢰도']} · 휴식(홈/원정): {p['휴식']}일 · "
-                f"부상(홈/원정): {p['부상']} · 종료 {finished_count}경기 반영"
+                f"추천: {p['추천']} (격차 {p['격차(%p)']}p) · 신뢰도: {p['신뢰도']} · "
+                f"휴식: {p['휴식']}일 · 부상: {p['부상']} · 종료 {finished_count}경기 반영"
             )
 
         elif st.session_state.active_panel == "backtest":
@@ -561,9 +574,13 @@ def main():
             else:
                 m1, m2, m3, m4 = st.columns(4)
                 m1.metric("채점 경기", f"{metrics['evaluated']}")
-                m2.metric("적중률", f"{metrics['accuracy']:.1f}%")
+                m2.metric("전체 적중률", f"{metrics['accuracy']:.1f}%")
                 m3.metric("Brier Score", f"{metrics['brier']:.4f}")
                 m4.metric("Log Loss", f"{metrics['log_loss']:.4f}")
+                st.caption(
+                    f"보통 이상 신뢰도 선별 적중률: {metrics['filtered_accuracy']:.1f}% "
+                    f"({metrics['filtered_n']}경기)"
+                )
                 st.dataframe(bt_df, use_container_width=True, hide_index=True)
 
     except Exception:
